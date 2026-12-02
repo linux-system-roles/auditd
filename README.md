@@ -518,12 +518,17 @@ Default: `false`
 Type: bool
 
 If `true`, delete every file under `rules.d/` (typically `/etc/audit/rules.d`)
-before applying the role's rules. Other fragments are always removed.
-`custom.rules` is removed as well unless `auditd_manage_rules` is `true` and the
-file on disk already matches the rendered `auditd_rules` template (comparison
-uses the rule body from the first `-D` line onward, so preamble differences do
-not force a rewrite). In that matching case the deploy task for `custom.rules`
-is skipped so a second run reports `changed: false`.
+before applying the role's rules. Purging is part of rule management and has
+no effect when `auditd_manage_rules` is `false`; in that case no files under
+`rules.d/` are removed.
+
+When rule management is enabled with `auditd_manage_rules: true`, all
+fragments other than `custom.rules` are removed. `custom.rules` is removed
+only when the file on disk does not already match the rendered `auditd_rules`
+template (comparison uses the rule body from the first `-D` line onward, so
+preamble differences do not force a rewrite). When it already matches,
+`custom.rules` is kept, the deploy task for `custom.rules` is skipped, and a
+second run reports `changed: false`.
 
 ### auditd_reboot_ok
 

@@ -1,18 +1,107 @@
 # SPDX-License-Identifier: MIT
+# Assisted by goose using model(s) glm-5-3
 ---
 # See https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html#role-argument-spec
 # and auditd.conf(5). Parsers accept case-insensitive keywords unless noted.
 # Options are listed alphabetically to match defaults/main.yml.
+# Default values mirror defaults/main.yml.
+# Descriptions use Ansible markup:
+# https://docs.ansible.com/projects/ansible/latest/dev_guide/ansible_markup.html
 argument_specs:
   main:
     short_description: Manage auditd and audit rules
+    description:
+      - >-
+        The C(auditd) role installs the audit subsystem packages, renders
+        C(/etc/audit/auditd.conf) from variables, and optionally manages
+        C(rules.d/custom.rules). Defaults follow the C(clear_config)
+        function in the audit-userspace C(auditd-config.c) source.
+      - >-
+        Option semantics and allowed values are described in
+        auditd.conf(5), see
+        U(https://github.com/linux-audit/audit-userspace/blob/master/docs/auditd.conf.5).
+      - >-
+        B(Variable semantics): Unless noted, C(auditd.conf) keywords are
+        case-insensitive, but all UPPERCASE is preferred. Boolean role
+        variables for yes/no daemon options are rendered as the strings
+        V(yes) or V(no) in the config file. Validation is enforced by
+        C(meta/argument_specs.yml) and C(tasks/assert_role_vars.yml) using
+        the same limits as the audit-userspace parsers, for example
+        V(num_logs) <= 999.
+      - >-
+        B(Collection requirements): To manage C(rpm-ostree) systems, install
+        collections on the control node with
+        C(ansible-galaxy collection install -vv -r meta/collection-requirements.yml).
+      - >-
+        B(Considerations): When O(auditd_kernel_enable=true), the role uses
+        the P(fedora.linux_system_roles.bootloader#role) role, which is not
+        yet supported on SUSE systems. A reboot may be required for the
+        C(audit=1) kernel command line setting to take effect; set
+        O(auditd_reboot_ok=true) to allow the role to reboot the host before
+        continuing.
+      - >-
+        This role is heavily based on
+        L(ansible-role-auditd,https://github.com/robertdebock/ansible-role-auditd).
+      - 'For C(rpm-ostree) systems, see the C(README-ostree.md) file in the role.'
+    author:
+      - Linux System Roles contributors
+    attributes:
+      check_mode:
+        support: partial
+        description: >-
+          Can run in C(check_mode) and return a changed-status prediction
+          without modifying the target.
+        details:
+          - Package installation, C(auditd.conf) rendering, and rules file
+            management support check mode.
+          - Tasks that load the rules with C(auditctl) are skipped in check
+            mode, so rule loading is only exercised on a real run.
+      idempotent:
+        support: full
+        description:
+          - When run twice in a row outside check mode with the same
+            arguments, the second run reports no change.
+          - This assumes the managed host has not changed in a relevant way
+            between runs.
+        details:
+          - C(auditd.conf) and C(rules.d/custom.rules) are only rewritten
+            when the rendered content changes.
+          - Audit rules are loaded only when the rendered rules file changes.
+          - With O(auditd_purge_rules=true), C(custom.rules) is kept when it
+            already matches the rendered O(auditd_rules) template, so a
+            second run reports no change for that file.
+      # Use "platforms", not "platform": antsibull special-cases "platform"
+      # and drops the support badge.
+      platforms:
+        support: full
+        description: Target operating systems.
+        details:
+          - C(Fedora)
+          - C(RHEL) and compatible Enterprise Linux 8, 9, and 10
+          - C(Debian)
+      architectures:
+        support: full
+        description: CPU architectures the role can run on.
+        details:
+          - C(x86-64) - supported
+          - C(ARMv8) - supported
+          - C(POWER) - supported
+          - C(s390x) - supported
     options:
       auditd_action_mail_acct:
         type: str
+        default: root
+        description: >-
+          Account for mail actions.
       auditd_admin_space_left:
         type: str
+        default: "50"
+        description: >-
+          Admin free-space threshold (MiB, or a percentage as for
+          O(auditd_space_left)). Value must be less than O(auditd_space_left).
       auditd_admin_space_left_action:
         type: str
+        default: SUSPEND
         choices:
           - ignore
           - syslog
@@ -30,14 +119,28 @@ argument_specs:
           - SUSPEND
           - SINGLE
           - HALT
+        description: >-
+          Action when the admin threshold is crossed. Same keyword set as
+          other failure actions; for V(EXEC) set
+          O(auditd_admin_space_left_action_exe).
       auditd_admin_space_left_action_exe:
         type: str
+        default: ""
+        description: >-
+          Absolute path for V(EXEC) with O(auditd_admin_space_left_action).
       auditd_backlog_wait_time:
         type: raw
+        default: 60000
+        description: >-
+          Audit rules: backlog wait time.
       auditd_buffer_size:
         type: int
+        default: 32768
+        description: >-
+          Audit rules: buffer size (C(-b)). Must be a positive number.
       auditd_disk_error_action:
         type: str
+        default: SUSPEND
         choices:
           - ignore
           - syslog
@@ -51,10 +154,17 @@ argument_specs:
           - SUSPEND
           - SINGLE
           - HALT
+        description: >-
+          Action on disk I/O errors. V(EMAIL) and V(ROTATE) are not allowed.
+          For V(EXEC), set O(auditd_disk_error_action_exe).
       auditd_disk_error_action_exe:
         type: str
+        default: ""
+        description: >-
+          Absolute path for V(EXEC) with O(auditd_disk_error_action).
       auditd_disk_full_action:
         type: str
+        default: SUSPEND
         choices:
           - ignore
           - syslog
@@ -70,20 +180,60 @@ argument_specs:
           - SUSPEND
           - SINGLE
           - HALT
+        description: >-
+          Action when the partition is full. V(EMAIL) is not allowed. For
+          V(EXEC), set O(auditd_disk_full_action_exe).
       auditd_disk_full_action_exe:
         type: str
+        default: ""
+        description: >-
+          Absolute path for V(EXEC) with O(auditd_disk_full_action).
       auditd_distribute_network:
         type: bool
+        default: false
+        description: >-
+          If V(true), distribute network originating events to the audit
+          dispatcher for processing.
       auditd_enable_flag:
         type: int
+        default: 1
+        description:
+          - >-
+            Audit rules: audit enable flag (C(-e)). Valid values are
+          - >-
+            V(0) - disable auditing
+          - >-
+            V(1) - enable auditing
+          - >-
+            V(2) - lock configuration
       auditd_enable_krb5:
         type: bool
+        default: false
+        description: >-
+          If V(true), enables V(KRB5) transport when supported. If V(false)
+          or unset, the value of O(auditd_transport) will be used. It is
+          recommended to use O(auditd_transport) instead of this parameter to
+          set the transport.
       auditd_end_of_event_timeout:
         type: int
+        default: 2
+        description: >-
+          End-of-event timeout in seconds.
       auditd_fail_mode:
         type: int
+        default: 1
+        description:
+          - >-
+            Audit rules: failure mode flag (C(-f)). Valid values are
+          - >-
+            V(0) - silent
+          - >-
+            V(1) - printk
+          - >-
+            V(2) - panic - most secure option
       auditd_flush:
         type: str
+        default: INCREMENTAL_ASYNC
         choices:
           - none
           - incremental
@@ -95,20 +245,59 @@ argument_specs:
           - INCREMENTAL_ASYNC
           - DATA
           - SYNC
+        description: >-
+          Flush technique. Allowed: V(NONE), V(INCREMENTAL),
+          V(INCREMENTAL_ASYNC), V(DATA), V(SYNC).
       auditd_freq:
         type: int
+        default: 50
+        description: >-
+          Flush frequency in records (digits only; must be <= C(INT_MAX)).
+          If O(auditd_flush) is V(INCREMENTAL) or V(INCREMENTAL_ASYNC), this
+          must be greater than zero.
       auditd_krb5_key_file:
         type: str
+        default: ""
+        description: >-
+          Path to Kerberos keytab; if empty, the C(krb5_key_file) line is
+          omitted.
       auditd_krb5_principal:
         type: str
+        default: auditd
+        description: >-
+          Kerberos principal name.
       auditd_kernel_enable:
         type: bool
+        default: false
+        description:
+          - >-
+            When V(true), use the P(fedora.linux_system_roles.bootloader#role)
+            role to inspect the currently booted kernel and ensure that its
+            configured kernel command line contains C(audit=1). Only the
+            currently booted kernel is checked and modified. A reboot may be
+            required before the setting takes effect; if you want the role to
+            reboot the system before continuing, set O(auditd_reboot_ok=true).
+            This is not yet supported on SUSE systems, because the bootloader
+            role does not support them.
+          - >-
+            To manage the audit kernel command-line option for all installed
+            kernels, use the bootloader role directly with C(kernel=ALL).
+            When this option is V(false), the role fails if the running
+            kernel command line explicitly disables auditing with C(audit=0)
+            or C(audit=off).
       auditd_local_events:
         type: bool
+        default: true
+        description: >-
+          Whether local audit events are processed.
       auditd_log_file:
         type: path
+        default: /var/log/audit/audit.log
+        description: >-
+          Path to the audit log file.
       auditd_log_format:
         type: str
+        default: ENRICHED
         choices:
           - raw
           - nolog
@@ -116,16 +305,51 @@ argument_specs:
           - RAW
           - NOLOG
           - ENRICHED
+        description: >-
+          Log format. Allowed: V(RAW), V(NOLOG), V(ENRICHED).
       auditd_log_group:
         type: str
+        default: root
+        description: >-
+          Group of the audit log file (name or numeric GID).
       auditd_loginuid_immutable:
         type: bool
+        default: false
+        description:
+          - >-
+            If V(true), make loginuids unchangeable once they are set.
+          - >-
+            Once the kernel has this active (C(loginuid_immutable 1) in
+            C(auditctl -s)), it B(cannot) be cleared without a B(reboot).
+          - >-
+            If you set this role parameter to V(false) while the kernel still
+            reports immutable, the role sets the exported variable
+            C(auditd_reboot_required) to V(true) unless O(auditd_reboot_ok=true),
+            in which case the role reboots the host and then continues.
       auditd_manage_rules:
         type: bool
+        default: true
+        description:
+          - >-
+            If V(true), template C(rules.d/custom.rules). If V(false), the
+            rules file is not managed.
+          - >-
+            When the rules change and O(auditd_start_service=true) and the
+            system is booted, the role loads them right away. Otherwise it
+            only writes the rules file. If the load fails, the role restores
+            the old rules and fails.
+          - >-
+            To recover from a failed load, read the load error in the role
+            output, check the rules that are loaded now with C(auditctl -l),
+            then fix the rule in O(auditd_rules) and run the role again.
       auditd_max_log_file:
         type: int
+        default: 8
+        description: >-
+          Maximum log file size in megabytes (digits only).
       auditd_max_log_file_action:
         type: str
+        default: ROTATE
         choices:
           - ignore
           - syslog
@@ -139,16 +363,36 @@ argument_specs:
           - SUSPEND
           - ROTATE
           - KEEP_LOGS
+        description: >-
+          Action when the size limit is reached. Allowed: V(IGNORE),
+          V(SYSLOG), V(EXEC), V(SUSPEND), V(ROTATE), V(KEEP_LOGS). For
+          V(EXEC), set O(auditd_max_log_file_action_exe) to an absolute
+          executable path.
       auditd_max_log_file_action_exe:
         type: str
+        default: ""
+        description: >-
+          Absolute path to the executable used when O(auditd_max_log_file_action)
+          is V(EXEC).
       auditd_max_restarts:
         type: int
+        default: 10
+        description: >-
+          Maximum plugin restarts, from V(0) to C(INT_MAX).
       auditd_maximum_rate:
         type: raw
+        default: 0
+        description: >-
+          Audit rules: maximum messages per second (C(-r)).
       auditd_name:
         type: str
+        default: ""
+        description: >-
+          Node name; required when O(auditd_name_format) is V(USER). When
+          empty, the line is omitted from the config.
       auditd_name_format:
         type: str
+        default: NONE
         choices:
           - none
           - hostname
@@ -160,10 +404,18 @@ argument_specs:
           - FQD
           - NUMERIC
           - USER
+        description: >-
+          How the node name is determined. Allowed: V(NONE), V(HOSTNAME),
+          V(FQD), V(NUMERIC), V(USER).
       auditd_num_logs:
         type: int
+        default: 5
+        description: >-
+          Number of log files to keep when rotating; digits only, from V(0)
+          to V(999).
       auditd_overflow_action:
         type: str
+        default: SYSLOG
         choices:
           - ignore
           - syslog
@@ -175,25 +427,148 @@ argument_specs:
           - SUSPEND
           - SINGLE
           - HALT
+        description: >-
+          Allowed: V(IGNORE), V(SYSLOG), V(SUSPEND), V(SINGLE), V(HALT).
       auditd_plugin_dir:
         type: path
+        default: /etc/audit/plugins.d
+        description: >-
+          Plugin directory; you probably will not need to change this.
       auditd_priority_boost:
         type: int
+        default: 4
+        description: >-
+          Non-negative integer, <= C(INT_MAX).
       auditd_purge_rules:
         type: bool
+        default: false
+        description:
+          - >-
+            If V(true), delete every file under C(rules.d/) (typically
+            C(/etc/audit/rules.d)) before applying the role's rules. Purging
+            is part of rule management and has no effect when
+            O(auditd_manage_rules=false); in that case no files under
+            C(rules.d/) are removed.
+          - >-
+            When rule management is enabled with O(auditd_manage_rules=true),
+            all fragments other than C(custom.rules) are removed.
+            C(custom.rules) is removed only when the file on disk does not
+            already match the rendered O(auditd_rules) template (comparison
+            uses the rule body from the first C(-D) line onward, so preamble
+            differences do not force a rewrite). When it already matches,
+            C(custom.rules) is kept, the deploy task for C(custom.rules) is
+            skipped, and a second run reports C(changed=false).
       auditd_q_depth:
         type: int
+        default: 2000
+        description: >-
+          Size of internal queue for the audit event dispatcher, from V(0)
+          to V(99999).
       auditd_report_interval:
         type: str
+        default: "0"
+        description: >-
+          Interval string accepted by C(time_string_to_seconds), see
+          U(https://github.com/linux-audit/audit-userspace/blob/master/docs/auditd.conf.5)
+          (auditd.conf(5)); must not exceed 40 days in auditd.
       auditd_reboot_ok:
         type: bool
+        default: false
+        description: >-
+          If V(true), the role may reboot the managed host when enabling
+          kernel auditing with O(auditd_kernel_enable), or when
+          O(auditd_loginuid_immutable=false) but the kernel still has loginuid
+          immutability enabled (see O(auditd_loginuid_immutable)). Use only
+          when an immediate reboot is acceptable.
       auditd_rules:
         type: list
         elements: dict
+        default: []
+        description:
+          - >-
+            Audit rules to template into C(rules.d/custom.rules).
+          - >-
+            If C(filter) is V(filesystem), then one C(field) entry must be
+            exactly C(fstype=debugfs) or C(fstype=tracefs).
+          - >-
+            If C(filter) is V(io_uring), then C(arch) is not required;
+            omitting C(arch) does B(not) trigger the missing-arch warning.
+            V(io_uring) is only available on EL9 and later.
+          - >-
+            If C(syscall) is set, C(filter) must be V(exit) or V(io_uring)
+            (syscall rules are not valid with other filter types).
+        options:
+          action:
+            type: str
+            required: true
+            description: >-
+              Whether the rule matches. Must be V(always) or V(never).
+          filter:
+            type: str
+            required: true
+            description: >-
+              The rule filter type. One of V(exclude), V(exit), V(filesystem),
+              V(io_uring), V(task), V(user).
+          arch:
+            type: raw
+            description: >-
+              CPU architecture for syscall rules, for example V(b64), V(b32).
+              Strongly recommended for V(exit) filter rules; the role emits
+              a B(warning) when it is omitted (except for V(io_uring) filter).
+              Use the literal V(nowarn) to omit the arch from the rule and
+              silence the warning (i.e. you know what you are doing). If
+              C(arch) is a list, the role emits one rule line per list entry
+              (same action, filter, syscall, path, permission, field, and
+              keyname). Not required when using V(io_uring) filter.
+          path:
+            type: str
+            description: >-
+              File path filter. B(Mutually exclusive) with C(dir). Requires
+              V(exit) filter. Strongly recommended to use either C(permission)
+              or C(syscall). Role will warn unless you use C(permission)
+              V(nowarn).
+          dir:
+            type: str
+            description: >-
+              Directory path filter. B(Mutually exclusive) with C(path).
+              Requires V(exit) filter. Strongly recommended to use either
+              C(permission) or C(syscall). Role will warn unless you use
+              C(permission) V(nowarn).
+          permission:
+            type: raw
+            description: >-
+              One or more permission tokens mapped to audit C(perm=) letters
+              via C(read->r), C(write->w), C(execute->x),
+              C(attribute_change->a). Strongly recommended to use this or
+              C(syscall) when C(path) or C(dir) is set. Use V(nowarn) to
+              omit permissions from the rule and silence the warning (i.e.
+              you know what you are doing).
+          syscall:
+            type: raw
+            description: >-
+              Syscall name(s) or number(s). Requires V(exit) or V(io_uring)
+              filter.
+          field:
+            type: raw
+            description: >-
+              Extra field fragment(s) to filter on, in C(nameOPvalue) form.
+              The operator must be one of V(=), V(!=), V(<), V(>), V(<=),
+              V(>=), V(&), V(&=).
+          keyname:
+            type: raw
+            description: >-
+              One or more search keys for the rule. Each key must be 31
+              characters or fewer.
       auditd_space_left:
         type: str
+        default: "75"
+        description: >-
+          Free space threshold: megabytes as a number, or a percentage such
+          as V(25%) (must be < 100%). Value must be greater than
+          O(auditd_admin_space_left).
       auditd_space_left_action:
         type: str
+        default: SYSLOG
         choices:
           - ignore
           - syslog
@@ -209,32 +584,155 @@ argument_specs:
           - EXEC
           - SUSPEND
           - SINGLE
+        description: >-
+          Action when free space drops below O(auditd_space_left). Allowed:
+          V(IGNORE), V(SYSLOG), V(ROTATE), V(EMAIL), V(EXEC), V(SUSPEND),
+          V(SINGLE). (V(HALT) is not accepted by auditd for this key.) For
+          V(EXEC), set O(auditd_space_left_action_exe).
       auditd_space_left_action_exe:
         type: str
+        default: ""
+        description: >-
+          Absolute path for V(EXEC) with O(auditd_space_left_action).
       auditd_start_service:
         type: bool
+        default: true
+        description: >-
+          If V(true), enable/start C(auditd) and load the rules when they
+          change.
       auditd_tcp_client_max_idle:
         type: int
+        default: 0
+        description: >-
+          Idle time in seconds, from V(0) to C(INT_MAX).
       auditd_tcp_client_ports:
         type: str
+        default: "0"
+        description: >-
+          Client port range, either V(LOW) or V(LOW-HIGH) (digits only). The
+          max value is V(65535). The value V(0) means to omit this setting
+          from C(auditd.conf).
       auditd_tcp_listen_port:
         type: int
+        default: 0
+        description: >-
+          Listen port, from V(0) to V(65535). The value V(0) means this
+          parameter is omitted from C(auditd.conf), and the listener is
+          disabled (the default).
       auditd_tcp_listen_queue:
         type: int
+        default: 5
+        description: >-
+          Queue depth, from V(0) to V(65535).
       auditd_tcp_max_per_addr:
         type: int
+        default: 1
+        description: >-
+          Maximum parallel connections per address, from V(1) to V(1024).
       auditd_transactional_update_reboot_ok:
         type: raw
+        default: null
+        description:
+          - >-
+            This variable is used to handle reboots required by transactional
+            updates.
+          - >-
+            If a transactional update requires a reboot, the role will
+            proceed with the reboot if O(auditd_transactional_update_reboot_ok)
+            is set to V(true). If set to V(false), the role will notify the
+            user that a reboot is required, allowing for custom handling of
+            the reboot requirement. If this variable is not set, the role
+            will fail to ensure the reboot requirement is not overlooked.
+          - >-
+            For non-transactional update systems, this variable is ignored.
       auditd_transport:
         type: str
+        default: TCP
         choices:
           - tcp
           - krb5
           - TCP
           - KRB5
+        description: >-
+          Allowed: V(TCP), V(KRB5) (Kerberos only if auditd was built with
+          GSSAPI). If you set O(auditd_enable_krb5=true) then the V(KRB5)
+          transport will be used. If you want to use O(auditd_transport) to
+          set the transport, ensure O(auditd_enable_krb5) is unset.
       auditd_use_libwrap:
         type: bool
+        default: true
+        description: >-
+          Use libwrap.
       auditd_verify_email:
         type: bool
+        default: true
+        description: >-
+          Whether to validate mail account format when possible.
       auditd_write_logs:
         type: bool
+        default: true
+        description: >-
+          Whether auditd writes logs.
+    examples: |
+      - name: Manage auditd
+        hosts: all
+        vars:
+          auditd_num_logs: 5
+          auditd_flush: incremental_async
+          auditd_freq: 50
+          auditd_rules:
+            - action: always
+              filter: exit
+              arch: [b32, b64]
+              path: /etc/passwd
+              permission: write
+              keyname:
+                - etc_passwd
+                - invalid_write
+        roles:
+          - linux-system-roles.auditd
+
+      - name: Configure auditd with custom log retention and an exit path rule
+        hosts: all
+        vars:
+          auditd_num_logs: 5
+          auditd_max_log_file: 16
+          auditd_flush: incremental_async
+          auditd_freq: 50
+          auditd_rules:
+            - action: always
+              filter: exit
+              arch: b64
+              syscall: open
+              path: /etc/passwd
+              permission:
+                - read
+                - write
+                - attribute_change
+              keyname: passwd_watch
+        roles:
+          - linux-system-roles.auditd
+
+      - name: Purge rules.d then manage custom.rules
+        hosts: all
+        vars:
+          auditd_purge_rules: true
+          auditd_rules:
+            - action: always
+              filter: exit
+              arch: b64
+              syscall: open
+              path: /etc/shadow
+              permission:
+                - read
+              keyname: shadow_watch
+        roles:
+          - linux-system-roles.auditd
+
+      - name: Enable auditing in the kernel and allow the role to reboot
+        hosts: all
+        vars:
+          auditd_kernel_enable: true
+          auditd_reboot_ok: true
+        roles:
+          - linux-system-roles.auditd

@@ -476,10 +476,18 @@
             - name: Mark incomplete auditd_rules rejected
               ansible.builtin.set_fact:
                 __invalid_input_rules_assert_failed: true
+              # On Ansible 2.11+ the auditd_rules suboptions in
+              # meta/argument_specs.yml reject the entry during role argument
+              # validation; on older versions the runtime assert in
+              # tasks/assert_auditd_rules.yml rejects it.
               when: >-
-                "Each auditd_rules entry must define string action (always, never)" in
-                __invalid_input_failure_messages and
-                "and string filter (exclude, exit, filesystem, io_uring, task, user)" in
+                (
+                  "Each auditd_rules entry must define string action (always, never)" in
+                  __invalid_input_failure_messages and
+                  "and string filter (exclude, exit, filesystem, io_uring, task, user)" in
+                  __invalid_input_failure_messages
+                ) or
+                "missing required arguments: action, filter found in auditd_rules" in
                 __invalid_input_failure_messages
 
         - name: Assert auditd_rules without action and filter failed validation
@@ -487,6 +495,38 @@
             that:
               - __invalid_input_rules_assert_failed | default(false)
             fail_msg: tasks/assert_role_vars.yml should reject auditd_rules entries without action and filter
+
+        # Assisted by goose using model(s) glm-5-3
+        - name: Assert rejects auditd_rules entry with an unsupported key
+          block:
+            - name: Run role with unsupported key in auditd_rules
+              ansible.builtin.include_role:
+                name: linux-system-roles.auditd
+              vars:
+                auditd_rules:
+                  - action: always
+                    filter: exit
+                    bogus_key: value
+          rescue:
+            - name: Mark unsupported key rejected
+              ansible.builtin.set_fact:
+                __invalid_input_rules_unsupported_key_failed: true
+              # On Ansible 2.11+ the auditd_rules suboptions in
+              # meta/argument_specs.yml reject the entry during role argument
+              # validation; on older versions the runtime assert in
+              # tasks/assert_auditd_rules.yml rejects it.
+              when: >-
+                "auditd_rules entry has unsupported keys" in
+                __invalid_input_failure_messages or
+                "auditd_rules.bogus_key" in __invalid_input_failure_messages
+
+        - name: Assert unsupported key in auditd_rules failed validation
+          ansible.builtin.assert:
+            that:
+              - __invalid_input_rules_unsupported_key_failed | default(false)
+            fail_msg: >-
+              The role should reject auditd_rules entries with keys outside
+              the supported set
 
         - name: Assert rejects auditd_rules filesystem filter without fstype field
           block:
