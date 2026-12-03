@@ -625,14 +625,18 @@ again.</li>
 <p>Type: bool</p>
 <p>If <code>true</code>, delete every file under <code>rules.d/</code>
 (typically <code>/etc/audit/rules.d</code>) before applying the role's
-rules. Other fragments are always removed. <code>custom.rules</code> is
-removed as well unless <code>auditd_manage_rules</code> is
-<code>true</code> and the file on disk already matches the rendered
+rules. Purging is part of rule management and has no effect when
+<code>auditd_manage_rules</code> is <code>false</code>; in that case no
+files under <code>rules.d/</code> are removed.</p>
+<p>When rule management is enabled with
+<code>auditd_manage_rules: true</code>, all fragments other than
+<code>custom.rules</code> are removed. <code>custom.rules</code> is
+removed only when the file on disk does not already match the rendered
 <code>auditd_rules</code> template (comparison uses the rule body from
 the first <code>-D</code> line onward, so preamble differences do not
-force a rewrite). In that matching case the deploy task for
-<code>custom.rules</code> is skipped so a second run reports
-<code>changed: false</code>.</p>
+force a rewrite). When it already matches, <code>custom.rules</code> is
+kept, the deploy task for <code>custom.rules</code> is skipped, and a
+second run reports <code>changed: false</code>.</p>
 <h2 id="auditd_reboot_ok">auditd_reboot_ok</h2>
 <p>Default: <code>false</code></p>
 <p>Type: bool</p>
