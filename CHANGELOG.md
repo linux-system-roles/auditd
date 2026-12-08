@@ -1,6 +1,13 @@
 Changelog
 =========
 
+[1.2.1] - 2026-12-08
+--------------------
+
+### Other Changes
+
+- docs: Add descriptions, defaults, suboptions, and attributes to argument_specs (#97)
+
 [1.2.0] - 2026-11-23
 --------------------
 
